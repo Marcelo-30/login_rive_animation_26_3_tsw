@@ -1,8 +1,78 @@
 # Mobile · Torneos de fútbol
 
+## Hito 2 · Catálogo de torneos
+
+El catálogo usa `football-tournament-management` y PostgreSQL. Cada tarjeta
+muestra el nombre, la temporada, el número de partidos y la portada de
+`imageUrl`. Se puede buscar por nombre y filtrar por temporada al mismo
+tiempo. La edición de un torneo conserva sus equipos, jugadores y partidos.
+Configuración muestra el perfil de Firebase y permite cerrar sesión.
+
+### Preparar las portadas
+
+1. Abre un proyecto en Supabase y crea el bucket público `productos` en **Storage**.
+2. Sube `estadio-nocturno.png` y `cancha-al-atardecer.png` desde
+   [docs/hito2/portadas](docs/hito2/portadas). Son imágenes de muestra generadas para los torneos.
+3. Copia la URL pública de cada archivo. Desde Flutter, abre **Editar torneo**
+   y pega la URL en **URL pública de la portada**. Guarda el cambio.
+
+La API guarda la URL en `tournaments.image_url`. La tarjeta muestra un balón
+si el torneo no tiene URL o si la descarga falla. Las portadas se descargan
+directamente de Supabase y Flutter solo necesita su URL pública. [Documentación de Storage](https://supabase.com/docs/guides/storage/buckets/fundamentals)
+
+### Configurar Google Sign-In en Android
+
+1. Abre el proyecto Firebase que ya usa `lib/firebase_options.dart` y entra a
+   **Configuración del proyecto → General → Tus apps**. Registra Android con
+   el paquete `com.example.flutter_application_1` si aún no aparece.
+2. Registra las huellas de la firma con la que se compila el APK. Para el
+   emulador, ejecuta `cd android` y `./gradlew.bat :app:signingReport` en
+   PowerShell y copia las huellas **SHA-1** y **SHA-256** de `debug`.
+3. En **Authentication → Método de acceso**, habilita **Google** y selecciona
+   el correo de asistencia del proyecto. En la ficha Android descarga la
+   versión actualizada de `google-services.json`.
+4. `FIREBASE_ANDROID_APP_ID` es el **ID de la app** de Firebase que contiene
+   `:android:`. También aparece como `mobilesdk_app_id` en el JSON.
+   `GOOGLE_WEB_CLIENT_ID` es el `client_id` bajo `oauth_client` cuya entrada
+  tiene `client_type: 3`. `FIREBASE_ANDROID_API_KEY` es `api_key.current_key`
+  del mismo registro Android. Usa los valores del mismo proyecto. [Configuración de Google en Firebase](https://firebase.google.com/docs/auth/android/google-signin) · [Integración de Google Sign-In para Android](https://pub.dev/packages/google_sign_in_android)
+
+Arranca el backend de fútbol con PostgreSQL en la terminal de Spring Boot.
+En otra terminal, desde la carpeta Flutter, ejecuta lo siguiente.
+
+```powershell
+flutter devices
+flutter run -d emulator-5554 `
+  --dart-define=FIREBASE_ANDROID_APP_ID=1:NUMERO:android:ID `
+  --dart-define=FIREBASE_ANDROID_API_KEY=CLAVE_DEL_REGISTRO_ANDROID `
+  --dart-define=GOOGLE_WEB_CLIENT_ID=CLIENTE.apps.googleusercontent.com
+```
+
+Sustituye `emulator-5554` por el ID de `flutter devices`. En un dispositivo
+físico agrega `--dart-define=API_BASE_URL=http://IP_DEL_EQUIPO:8080` y conecta
+ambos equipos a la misma red. Para iOS, registra su bundle ID en Firebase,
+configura el esquema `REVERSED_CLIENT_ID` de `GoogleService-Info.plist` en el
+proyecto de Xcode y pasa `FIREBASE_IOS_APP_ID` y `GOOGLE_IOS_CLIENT_ID`.
+[Integración de Google Sign-In para iOS](https://pub.dev/packages/google_sign_in_ios)
+
+### Demostración en Android
+
+1. Entra con **Continuar con Google** y deja que el osito termine la celebración.
+2. Muestra una portada de Supabase. Busca un torneo por nombre y filtra por temporada.
+3. Crea un torneo temporal, cambia su nombre o portada y vuelve a consultarlo.
+   Elimínalo después de confirmar el cambio.
+4. Detén Spring Boot, vuelve a cargar el catálogo y muestra **Servidor no disponible**.
+   Arranca Spring Boot y pulsa **Reintentar**.
+5. Abre **Configuración**, muestra el gafete de perfil y cierra sesión.
+
+Para ejecutar la prueba de integración del catálogo con Spring Boot local y un
+emulador disponible, usa `flutter test integration_test/tournaments_android_test.dart -d emulator-5554`.
+
+## Hito 1 e integración original
+
 La aplicación existente conserva Firebase Authentication y el oso de Rive.
 Después del login muestra datos de football-tournament-management en lugar de
-productos de Market. No se creó un proyecto nuevo ni se agregaron dependencias.
+productos de Market.
 
 ## Funcionalidades y arquitectura
 
@@ -11,8 +81,7 @@ productos de Market. No se creó un proyecto nuevo ni se agregaron dependencias.
 - Consultar, programar y eliminar partidos entre equipos del mismo torneo.
 - Carga, listas vacías, actualización manual, errores, reintentos y cierre de sesión.
 
-El backend no ofrece PUT/PATCH, edición, marcadores o clasificación. Todas las
-operaciones implementadas corresponden a rutas existentes. Eliminar un torneo
+La API ofrece `PUT` para editar los datos del torneo. Eliminar un torneo
 elimina sus equipos, jugadores y partidos; la interfaz exige confirmación.
 Para eliminar equipos con partidos hay que eliminar primero sus partidos.
 
@@ -43,6 +112,7 @@ configuración original. Las rutas de torneos no llevan el prefijo /api.
 |---|---|---|
 | GET, POST | `/tournaments` | Listar / crear torneos |
 | GET | `/tournaments/search?name=...` | Buscar torneos |
+| PUT | `/tournaments/{id}` | Editar nombre, temporada y portada |
 | DELETE | `/tournaments/{id}` | Eliminar torneo |
 | GET, POST | `/api/teams/tournament/{tournamentId}` | Consultar / registrar equipos |
 | DELETE | `/api/teams/{id}` | Eliminar equipo |
@@ -57,7 +127,7 @@ Se documentan en el README del backend y no hacen falta para esta navegación.
 
 | Modelo | Propiedades JSON reales |
 |---|---|
-| Tournament | `tournamentId`, `name`, `season`, `matches` |
+| Tournament | `tournamentId`, `name`, `season`, `imageUrl`, `matches` |
 | Team | `teamId`, `name`, `city` (nullable), `tournamentId`, `players` |
 | Player | `playerId`, `name`, `number`, `position`, `teamId` |
 | TournamentMatch | `matchId`, `homeTeamId`, `homeTeamName`, `awayTeamId`, `awayTeamName`, `scheduledAt` |
@@ -119,7 +189,7 @@ http://127.0.0.1:3000. Si usas otro origen, define en la terminal del backend:
 $env:CORS_ALLOWED_ORIGINS = 'http://localhost:4200,http://192.168.1.50:3000'
 ```
 
-Reinicia Spring Boot. Se permiten GET/POST/DELETE/OPTIONS con JSON y se expone
+Reinicia Spring Boot. Se permiten GET/POST/PUT/DELETE/OPTIONS con JSON y se expone
 X-Response-Message. No se habilitan credenciales ni comodines. Fuera de dev,
 esta configuración CORS está inactiva.
 
