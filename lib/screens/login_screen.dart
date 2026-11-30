@@ -1,8 +1,10 @@
 import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:rive/rive.dart';
-// Firebase Auth y la pantalla de torneos.
 import 'package:firebase_auth/firebase_auth.dart';
+
+import '../services/google_auth.dart';
 import 'tournaments_screen.dart';
 import 'signup_screen.dart';
 import 'password_reset_dialog.dart';
@@ -39,12 +41,8 @@ class _LoginScreenState extends State<LoginScreen> {
   final emailCtrl = TextEditingController();
   final passCtrl = TextEditingController();
 
-  // Mensajes de error.
-  String? emailError;
-  String? passError;
-
-   //5.2 Variable para mostrar el CircularProgressIndicator mientras carga
   bool _isLoading = false;
+  bool _celebrating = false;
 
   @override
   void initState() {
@@ -100,101 +98,68 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-//4.4 Dar acción al botón
-//5.3 Convertir _onLogin en asíncrono
-Future<void> _onLogin() async {
-  if (_isLoading) return;
-
-  //4.5 Obtener los valores de los campos
-  final email = emailCtrl.text.trim();
-  final pass = passCtrl.text;
-
-  //4.6 Evaluar los errores
-  final eError = email.isEmpty ? 'Escribe tu correo.' : null;
-  final pError = pass.isEmpty ? 'Escribe tu contraseña.' : null;
-
-  //4.7 Actualizar los mensajes de error
-  setState(() {
-    emailError = eError;
-    passError = pError;
-  });
-
-  //4.8 Cerrar el teclado y bajar las manos del osito
-  FocusScope.of(context).unfocus();
-  _typingDebounce?.cancel();
-  _isChecking?.change(false);
-  _isHandsUp?.change(false);
-  _numLook?.value = 50.0;
-
-  //4.9 Si algún campo es inválido, activar fallo y detener
-  if (emailError != null || passError != null) {
-    _trigFail?.fire();
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Escribe tu correo y contraseña.')),
-    );
-    return;
+  Future<void> _onLogin() async {
+    if (_isLoading) return;
+    final email = emailCtrl.text.trim();
+    final pass = passCtrl.text;
+    if (email.isEmpty || pass.isEmpty) {
+      _clearBearFocus();
+      _showFailure('Escribe tu correo y contraseña.');
+      return;
+    }
+    await _authenticate(() async {
+      await Future<void>.delayed(const Duration(seconds: 2));
+      if (!mounted) return false;
+      await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: email,
+        password: pass,
+      );
+      return true;
+    }, 'Credenciales inválidas');
   }
 
-  //5.4 Activar el CircularProgressIndicator
-  setState(() {
-    _isLoading = true;
-  });
-
-  try {
-    //5.5 Autenticar usuario en Firebase
-    await Future.delayed(const Duration(seconds: 2));
-
-    await FirebaseAuth.instance.signInWithEmailAndPassword(
-      email: email,
-      password: pass,
-    );
-
-    if (!mounted) return;
-
-    //5.6 Apagar loading, celebrar y esperar la animación
-    setState(() {
-      _isLoading = false;
-    });
-
-    _trigSuccess?.fire();
-
-    await Future.delayed(const Duration(seconds: 2));
-
-    // Navegar a los torneos después de autenticar y celebrar con Rive.
-    if (!mounted) return;
-
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(
-        builder: (_) => const TournamentsScreen(),
-      ),
-    );
-  } on FirebaseAuthException {
-    //5.8 Si Firebase rechaza las credenciales
-    if (!mounted) return;
-
-    setState(() {
-      _isLoading = false;
-    });
-
-    _trigFail?.fire();
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Credenciales inválidas')),
-    );
-  } catch (_) {
-    // Manejar otros errores inesperados
-    if (!mounted) return;
-
-    setState(() {
-      _isLoading = false;
-    });
-
-    _trigFail?.fire();
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Credenciales inválidas')),
-    );
+  void _clearBearFocus() {
+    FocusScope.of(context).unfocus();
+    _typingDebounce?.cancel();
+    _isChecking?.change(false);
+    _isHandsUp?.change(false);
+    _numLook?.value = 50.0;
   }
-}
+
+  Future<void> _authenticate(
+    Future<bool> Function() signIn,
+    String message,
+  ) async {
+    if (_isLoading) return;
+    _clearBearFocus();
+    setState(() => _isLoading = true);
+    try {
+      if (!await signIn() || !mounted) return;
+      setState(() => _celebrating = true);
+      _trigSuccess?.fire();
+      await Future<void>.delayed(const Duration(seconds: 2));
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(builder: (_) => const TournamentsScreen()),
+      );
+    } on FirebaseAuthException catch (error) {
+      if (mounted &&
+          error.code != 'popup-closed-by-user' &&
+          error.code != 'cancelled-popup-request') {
+        _showFailure(message);
+      }
+    } on Exception {
+      if (mounted) _showFailure(message);
+    } finally {
+      if (mounted && !_celebrating) setState(() => _isLoading = false);
+    }
+  }
+
+  void _showFailure(String message) {
+    _trigFail?.fire();
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
 
   // Seguir con la mirada el texto del correo.
   void _onEmailChanged(String value) {
@@ -203,20 +168,15 @@ Future<void> _onLogin() async {
     _isHandsUp?.change(false);
     _isChecking?.change(true);
 
-    final look = (value.length / 80.0 * 100)
-        .clamp(0.0, 100.0)
-        .toDouble();
+    final look = (value.length / 80.0 * 100).clamp(0.0, 100.0).toDouble();
 
     _numLook?.value = look;
 
-    _typingDebounce = Timer(
-      const Duration(seconds: 3),
-      () {
-        if (!mounted) return;
+    _typingDebounce = Timer(const Duration(seconds: 3), () {
+      if (!mounted) return;
 
-        _isChecking?.change(false);
-      },
-    );
+      _isChecking?.change(false);
+    });
   }
 
   @override
@@ -283,9 +243,7 @@ Future<void> _onLogin() async {
                     ),
                     suffixIcon: IconButton(
                       icon: Icon(
-                        _isObscure
-                            ? Icons.visibility
-                            : Icons.visibility_off,
+                        _isObscure ? Icons.visibility : Icons.visibility_off,
                       ),
                       onPressed: () {
                         setState(() {
@@ -315,9 +273,7 @@ Future<void> _onLogin() async {
                     child: const Text(
                       'Forgot password?',
                       textAlign: TextAlign.right,
-                      style: TextStyle(
-                        decoration: TextDecoration.underline,
-                      ),
+                      style: TextStyle(decoration: TextDecoration.underline),
                     ),
                   ),
                 ),
@@ -330,16 +286,31 @@ Future<void> _onLogin() async {
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  onPressed: _onLogin,
-                  //5.9 Mostrar CircularProgressIndicator si está cargando, o el texto Login
-                  child: _isLoading
+                  onPressed: _isLoading ? null : _onLogin,
+                  child: _isLoading && !_celebrating
                       ? const CircularProgressIndicator(color: Colors.white)
                       : const Text(
                           'Login',
                           style: TextStyle(color: Colors.white),
                         ),
                 ),
-                const SizedBox(height: 20),
+                if (GoogleAuth.isSupported) ...[
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: size.width,
+                    height: 50,
+                    child: OutlinedButton(
+                      onPressed: _isLoading
+                          ? null
+                          : () => _authenticate(
+                              GoogleAuth.signIn,
+                              'No se pudo iniciar sesión con Google. Inténtalo de nuevo.',
+                            ),
+                      child: const Text('Continuar con Google'),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
 
                 SizedBox(
                   width: size.width,
@@ -356,11 +327,15 @@ Future<void> _onLogin() async {
                                     builder: (_) => const SignUpScreen(),
                                   ),
                                 );
-                                if (!context.mounted || registered != true) return;
+                                if (!context.mounted || registered != true) {
+                                  return;
+                                }
                                 ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text(
-                                    'Cuenta creada. Ya puedes iniciar sesión.',
-                                  )),
+                                  const SnackBar(
+                                    content: Text(
+                                      'Cuenta creada. Ya puedes iniciar sesión.',
+                                    ),
+                                  ),
                                 );
                               },
                         child: const Text(
