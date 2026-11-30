@@ -3,7 +3,7 @@ import 'package:login_rive_animation/services/football_api.dart';
 
 void main() {
   test(
-    'PostgreSQL-backed API creates, lists, searches and deletes all four resources',
+    'PostgreSQL-backed API persists tournament edits and keeps related resources',
     () async {
       final api = FootballApi();
       final suffix = DateTime.now().microsecondsSinceEpoch;
@@ -16,8 +16,10 @@ void main() {
         final tournament = await api.createTournament(
           name: 'Flutter integration $suffix',
           season: '2026',
+          imageUrl: 'https://example.com/tournament.png',
         );
         tournamentId = tournament.tournamentId;
+        expect(tournament.imageUrl, 'https://example.com/tournament.png');
         expect(
           (await api.getTournaments(name: '$suffix')).single.tournamentId,
           tournamentId,
@@ -58,9 +60,20 @@ void main() {
           (await api.getMatches(tournamentId)).single.scheduledAt.hour,
           18,
         );
+        final updated = await api.updateTournament(
+          tournamentId,
+          name: 'Edited tournament $suffix',
+          season: '2027',
+          imageUrl: 'https://example.com/final.png',
+        );
+        expect(updated.tournamentId, tournamentId);
+        expect(updated.matches.single.matchId, matchId);
         final reloaded = (await api.getTournaments()).singleWhere(
           (item) => item.tournamentId == tournamentId,
         );
+        expect(reloaded.name, 'Edited tournament $suffix');
+        expect(reloaded.season, '2027');
+        expect(reloaded.imageUrl, 'https://example.com/final.png');
         expect(reloaded.matches.single.matchId, matchId);
         expect(
           (await api.getTeams(tournamentId))
@@ -69,6 +82,15 @@ void main() {
               .single
               .playerId,
           playerId,
+        );
+        await api.updateTournament(
+          tournamentId,
+          name: reloaded.name,
+          season: reloaded.season,
+        );
+        expect(
+          (await api.getTournaments(name: '$suffix')).single.imageUrl,
+          isNull,
         );
         await api.deleteMatch(matchId);
         matchId = null;

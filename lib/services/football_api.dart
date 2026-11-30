@@ -10,10 +10,15 @@ import '../models/tournament.dart';
 import '../models/tournament_match.dart';
 
 class ApiException implements Exception {
-  const ApiException(this.message, {this.statusCode});
+  const ApiException(
+    this.message, {
+    this.statusCode,
+    this.connectionFailed = false,
+  });
 
   final String message;
   final int? statusCode;
+  final bool connectionFailed;
 
   @override
   String toString() => message;
@@ -73,10 +78,25 @@ class FootballApi {
   Future<Tournament> createTournament({
     required String name,
     required String season,
+    String? imageUrl,
   }) => _post('/tournaments', {
     'name': name,
     'season': season,
+    'imageUrl': ?imageUrl,
   }, Tournament.fromJson);
+
+  Future<Tournament> updateTournament(
+    int id, {
+    required String name,
+    required String season,
+    String? imageUrl,
+  }) => _write(
+    'PUT',
+    '/tournaments/$id',
+    {'name': name, 'season': season, 'imageUrl': imageUrl},
+    Tournament.fromJson,
+    expectedStatus: 200,
+  );
 
   Future<Team> createTeam(
     int tournamentId, {
@@ -154,9 +174,17 @@ class FootballApi {
     String path,
     Map<String, dynamic> body,
     T Function(Map<String, dynamic>) parse,
-  ) async {
-    final response = await _request('POST', path, body: body);
-    _checkStatus(response, 201);
+  ) => _write('POST', path, body, parse, expectedStatus: 201);
+
+  Future<T> _write<T>(
+    String method,
+    String path,
+    Map<String, dynamic> body,
+    T Function(Map<String, dynamic>) parse, {
+    required int expectedStatus,
+  }) async {
+    final response = await _request(method, path, body: body);
+    _checkStatus(response, expectedStatus);
     try {
       return parse(
         jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>,
@@ -195,10 +223,12 @@ class FootballApi {
     } on TimeoutException {
       throw const ApiException(
         'La API tardó demasiado en responder. Intenta de nuevo.',
+        connectionFailed: true,
       );
     } on http.ClientException {
       throw ApiException(
         'No se pudo conectar con $baseUrl. Revisa Spring Boot, la red y CORS en Web.',
+        connectionFailed: true,
       );
     }
   }
