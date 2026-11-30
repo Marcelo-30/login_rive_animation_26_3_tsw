@@ -4,7 +4,7 @@
 
 <!-- HTTP local se habilita solo en los manifiestos debug y profile. -->
     <application
-        android:label="flutter_application_1"
+        android:label="Torneos de fútbol"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

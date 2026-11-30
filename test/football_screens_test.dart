@@ -48,7 +48,7 @@ void main() {
       addTearDown(api.close);
       await tester.pumpWidget(MaterialApp(home: TournamentsScreen(api: api)));
       await tester.pumpAndSettle();
-      expect(find.textContaining('HTTP 500'), findsOneWidget);
+      expect(find.text('Servidor no disponible'), findsOneWidget);
       await tester.tap(find.text('Reintentar'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Copa México'));
@@ -96,6 +96,53 @@ void main() {
     await tester.tap(find.text('Guardar'));
     await tester.pumpAndSettle();
     expect(find.text('Copa México'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  testWidgets('combines filters and sends the edit with the selected cover', (
+    tester,
+  ) async {
+    var first = tournamentJson;
+    final second = {
+      ...tournamentJson,
+      'tournamentId': 2,
+      'name': 'Copa juvenil',
+      'season': '2027',
+    };
+    final api = FootballApi(
+      client: MockClient((request) async {
+        if (request.method == 'PUT') {
+          expect(request.url.path, '/tournaments/1');
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          expect(body, {
+            'name': 'Copa final',
+            'season': '2026',
+            'imageUrl': 'https://example.com/portada.png',
+          });
+          first = {...first, ...body};
+          return jsonResponse(first);
+        }
+        return jsonResponse([first, second]);
+      }),
+    );
+    addTearDown(api.close);
+    await tester.pumpWidget(MaterialApp(home: TournamentsScreen(api: api)));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'COPA');
+    await tester.tap(find.widgetWithText(ChoiceChip, '2026'));
+    await tester.pumpAndSettle();
+    expect(find.text('Copa México'), findsOneWidget);
+    expect(find.text('Copa juvenil'), findsNothing);
+
+    await tester.tap(find.byTooltip('Editar torneo'));
+    await tester.pumpAndSettle();
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'Copa final');
+    await tester.enterText(fields.at(2), 'https://example.com/portada.png');
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Copa final'), findsOneWidget);
     expect(find.byType(AlertDialog), findsNothing);
   });
 
