@@ -182,23 +182,56 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final Size size = MediaQuery.of(context).size;
+    final colors = Theme.of(context).colorScheme;
+    final fieldBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: const BorderSide(color: Color(0xFF788B81)),
+    );
+    final focusedBorder = fieldBorder.copyWith(
+      borderSide: BorderSide(color: colors.primary, width: 2),
+    );
+    const buttonShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.all(Radius.circular(14)),
+    );
+    const buttonText = TextStyle(fontSize: 15, fontWeight: FontWeight.w700);
 
     return Scaffold(
+      backgroundColor: const Color(0xFFEAF2ED),
       body: SingleChildScrollView(
         child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Container(
+            margin: EdgeInsets.symmetric(
+              horizontal: size.width > 464 ? (size.width - 432) / 2 : 16,
+              vertical: size.height > 592 ? (size.height - 560) / 2 : 16,
+            ),
+            padding: const EdgeInsets.fromLTRB(22, 18, 22, 12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: const Color(0xFFDCE8DF)),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x10214636),
+                  blurRadius: 28,
+                  offset: Offset(0, 10),
+                ),
+              ],
+            ),
             child: Column(
               children: [
-                SizedBox(
+                Container(
                   width: size.width,
-                  height: 200,
+                  height: 168,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF1F7F3),
+                    borderRadius: BorderRadius.circular(18),
+                  ),
                   child: RiveAnimation.asset(
                     'assets/login-bear-animation.riv',
                     onInit: _onRiveInit,
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 18),
 
                 // Email.
                 TextField(
@@ -212,14 +245,16 @@ class _LoginScreenState extends State<LoginScreen> {
                     _passwordFocusNode.requestFocus();
                   },
                   decoration: InputDecoration(
-                    hintText: 'Email',
-                    prefixIcon: const Icon(Icons.email),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
+                    labelText: 'Email',
+                    prefixIcon: const Icon(Icons.mail_outline),
+                    filled: true,
+                    fillColor: const Color(0xFFF5F8F6),
+                    border: fieldBorder,
+                    enabledBorder: fieldBorder,
+                    focusedBorder: focusedBorder,
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
 
                 // Password.
                 TextField(
@@ -236,11 +271,13 @@ class _LoginScreenState extends State<LoginScreen> {
                   textInputAction: TextInputAction.done,
                   onSubmitted: (_) => _onLogin(),
                   decoration: InputDecoration(
-                    hintText: 'Password',
-                    prefixIcon: const Icon(Icons.lock),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
+                    labelText: 'Password',
+                    prefixIcon: const Icon(Icons.lock_outline),
+                    filled: true,
+                    fillColor: const Color(0xFFF5F8F6),
+                    border: fieldBorder,
+                    enabledBorder: fieldBorder,
+                    focusedBorder: focusedBorder,
                     suffixIcon: IconButton(
                       icon: Icon(
                         _isObscure ? Icons.visibility : Icons.visibility_off,
@@ -253,14 +290,15 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 4),
 
                 SizedBox(
                   width: size.width,
                   child: TextButton(
                     style: TextButton.styleFrom(
                       alignment: Alignment.centerRight,
-                      foregroundColor: Colors.black,
+                      foregroundColor: colors.primary,
+                      textStyle: const TextStyle(fontWeight: FontWeight.w600),
                     ),
                     onPressed: _isLoading
                         ? null
@@ -273,25 +311,31 @@ class _LoginScreenState extends State<LoginScreen> {
                     child: const Text(
                       'Forgot password?',
                       textAlign: TextAlign.right,
-                      style: TextStyle(decoration: TextDecoration.underline),
                     ),
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 6),
 
                 MaterialButton(
                   minWidth: size.width,
                   height: 50,
-                  color: Colors.blueAccent,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
+                  color: colors.primary,
+                  disabledColor: colors.primary.withValues(alpha: 0.65),
+                  elevation: 0,
+                  highlightElevation: 0,
+                  shape: buttonShape,
                   onPressed: _isLoading ? null : _onLogin,
                   child: _isLoading && !_celebrating
-                      ? const CircularProgressIndicator(color: Colors.white)
-                      : const Text(
+                      ? SizedBox.square(
+                          dimension: 22,
+                          child: CircularProgressIndicator(
+                            color: colors.onPrimary,
+                            strokeWidth: 2.5,
+                          ),
+                        )
+                      : Text(
                           'Login',
-                          style: TextStyle(color: Colors.white),
+                          style: buttonText.copyWith(color: colors.onPrimary),
                         ),
                 ),
                 if (GoogleAuth.isSupported) ...[
@@ -300,6 +344,12 @@ class _LoginScreenState extends State<LoginScreen> {
                     width: size.width,
                     height: 50,
                     child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: colors.primary,
+                        side: const BorderSide(color: Color(0xFFD5E3DA)),
+                        shape: buttonShape,
+                        textStyle: buttonText,
+                      ),
                       onPressed: _isLoading
                           ? null
                           : () => _authenticate(
@@ -310,14 +360,23 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                   ),
                 ],
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
 
                 SizedBox(
                   width: size.width,
                   child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const Text("Don't have an account?"),
+                      const Flexible(
+                        child: Text(
+                          "Don't have an account?",
+                          style: TextStyle(color: Color(0xFF52655B)),
+                        ),
+                      ),
                       TextButton(
+                        style: TextButton.styleFrom(
+                          foregroundColor: colors.primary,
+                        ),
                         onPressed: _isLoading
                             ? null
                             : () async {
@@ -340,11 +399,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               },
                         child: const Text(
                           'Sign up',
-                          style: TextStyle(
-                            color: Colors.black,
-                            decoration: TextDecoration.underline,
-                            fontWeight: FontWeight.bold,
-                          ),
+                          style: TextStyle(fontWeight: FontWeight.w700),
                         ),
                       ),
                     ],
