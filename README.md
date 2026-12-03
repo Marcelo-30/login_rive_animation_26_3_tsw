@@ -55,6 +55,80 @@ configura el esquema `REVERSED_CLIENT_ID` de `GoogleService-Info.plist` en el
 proyecto de Xcode y pasa `FIREBASE_IOS_APP_ID` y `GOOGLE_IOS_CLIENT_ID`.
 [Integración de Google Sign-In para iOS](https://pub.dev/packages/google_sign_in_ios)
 
+### Configurar el inicio de sesión con X
+
+Flutter abre el navegador y Spring Boot completa OAuth 2.0 con PKCE.
+Spring Boot verifica la identidad en X y emite un token personalizado para
+que Flutter abra la sesión en Firebase. El UID se basa en el ID de X y el
+correo es opcional. [OAuth 2.0 de X](https://docs.x.com/fundamentals/authentication/oauth-2-0/authorization-code) · [Autenticación personalizada en Firebase](https://firebase.google.com/docs/auth/flutter/custom-auth)
+
+1. En la consola de X, abre **Apps → Torneos de fútbol → Configuración**.
+   Selecciona **Aplicación Web, Aplicación Automatizada o Bot** y registra
+   `http://127.0.0.1:8080/auth/x/callback` como URL de devolución para pruebas.
+   Deja apagada la opción de solicitar el correo. En **Claves y tokens** ubica
+   **ID de Cliente** y **Client Secret** en el bloque **OAuth 2.0**.
+   [Configuración de apps en X](https://docs.x.com/fundamentals/developer-apps)
+2. En Firebase Console, abre el mismo proyecto que usa Flutter. Si aún no
+   tienes credenciales de Firebase Admin para el servidor local, abre
+   **Configuración del proyecto → Cuentas de servicio → Generar nueva clave
+   privada**. Guarda el JSON fuera de ambos repositorios.
+   [Credenciales de Firebase Admin](https://firebase.google.com/docs/auth/admin/create-custom-tokens)
+3. Arranca PostgreSQL. En una terminal PowerShell, desde el repositorio de
+   Spring Boot, ejecuta los siguientes comandos. Las credenciales se leen
+   desde el entorno del proceso.
+
+```powershell
+$env:X_OAUTH_CLIENT_ID = Read-Host 'ID de Cliente OAuth 2.0 de X'
+$xSecret = Read-Host 'Client Secret de X' -AsSecureString
+$env:X_OAUTH_CLIENT_SECRET = [System.Net.NetworkCredential]::new('', $xSecret).Password
+$env:X_OAUTH_REDIRECT_URI = 'http://127.0.0.1:8080/auth/x/callback'
+$env:FIREBASE_PROJECT_ID = 'flutter-spring-marcelo'
+$env:GOOGLE_APPLICATION_CREDENTIALS = (Read-Host 'Ruta completa al JSON de Firebase Admin').Trim().Trim('"')
+if (!(Test-Path -LiteralPath $env:GOOGLE_APPLICATION_CREDENTIALS -PathType Leaf)) {
+  throw 'Indica la ruta completa al archivo JSON de Firebase Admin.'
+}
+$env:SPRING_PROFILES_ACTIVE = 'dev'
+.\mvnw.cmd spring-boot:run
+```
+
+Usa la configuración habitual de la base de datos. Spring Boot puede arrancar
+sin la configuración de X para ejecutar el catálogo y los demás flujos.
+
+**Chrome.** En una segunda terminal, desde el repositorio Flutter, ejecuta
+`flutter run -d chrome --web-port=3000`. Permite ventanas emergentes si Chrome
+bloquea la autorización.
+
+**Android.** Conecta el teléfono por USB con la depuración habilitada o inicia
+el emulador. Ejecuta `flutter devices` y usa su ID en los dos comandos
+siguientes. ADB reenvía el puerto para que el navegador llegue al callback
+local de Spring Boot. Repite el reenvío si vuelves a conectar el teléfono.
+[Reenvío de puertos con ADB](https://developer.android.com/develop/ui/views/layout/webapps/access-local-server)
+
+```powershell
+$adb = Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'
+& $adb -s ID_DEL_DISPOSITIVO reverse tcp:8080 tcp:8080
+flutter run -d ID_DEL_DISPOSITIVO `
+  --dart-define=API_BASE_URL=http://127.0.0.1:8080 `
+  --dart-define=FIREBASE_ANDROID_APP_ID=ID_ANDROID_FIREBASE `
+  --dart-define=FIREBASE_ANDROID_API_KEY=CLAVE_ANDROID_FIREBASE `
+  --dart-define=GOOGLE_WEB_CLIENT_ID=CLIENTE.apps.googleusercontent.com
+```
+
+Pulsa **Continuar con X**, autoriza y vuelve a la app si el navegador queda
+abierto. Comprueba que se abra **Torneos** y que **Configuración → Cerrar
+sesión** regrese al formulario. Prueba también la opción **Cancelar** y repite
+el intento. La ficha de una cuenta de X muestra **Sin correo registrado**.
+
+Para desplegar el flujo, registra la URL HTTPS de Spring Boot en X y configura
+`X_OAUTH_REDIRECT_URI` con esa URL de callback exacta. Flutter usa
+`API_BASE_URL` para abrir el flujo. En Android de depuración, las URLs HTTP
+abren el navegador en `127.0.0.1` para que coincida con el callback local.
+Usa `X_AUTH_BROWSER_URL` si el navegador necesita un origen distinto. Los
+intentos en curso duran hasta cinco minutos y se guardan en la memoria del
+proceso de Spring Boot. Inicia y completa cada intento en la misma instancia.
+
+El botón usa el logotipo negro del [kit oficial de marca de X](https://about.x.com/en/who-we-are/brand-toolkit).
+
 ### Demostración en Android
 
 1. Entra con **Continuar con Google** y deja que el osito termine la celebración.

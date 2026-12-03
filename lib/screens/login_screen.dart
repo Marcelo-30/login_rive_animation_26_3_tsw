@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:rive/rive.dart';
+import 'package:rive/rive.dart' hide Image;
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../services/google_auth.dart';
+import '../services/x_auth.dart';
 import 'tournaments_screen.dart';
 import 'signup_screen.dart';
 import 'password_reset_dialog.dart';
@@ -43,6 +45,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   bool _isLoading = false;
   bool _celebrating = false;
+  Completer<void>? _cancelX;
 
   @override
   void initState() {
@@ -128,8 +131,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _authenticate(
     Future<bool> Function() signIn,
-    String message,
-  ) async {
+    String message, {
+    String? Function(String code)? messageForCode,
+  }) async {
     if (_isLoading) return;
     _clearBearFocus();
     setState(() => _isLoading = true);
@@ -142,16 +146,44 @@ class _LoginScreenState extends State<LoginScreen> {
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(builder: (_) => const TournamentsScreen()),
       );
+    } on XSignInException catch (error) {
+      if (mounted) _showFailure(error.message);
     } on FirebaseAuthException catch (error) {
       if (mounted &&
           error.code != 'popup-closed-by-user' &&
           error.code != 'cancelled-popup-request') {
-        _showFailure(message);
+        _showFailure(messageForCode?.call(error.code) ?? message);
       }
     } on Exception {
       if (mounted) _showFailure(message);
     } finally {
       if (mounted && !_celebrating) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<bool> _signInWithX() async {
+    final cancellation = Completer<void>();
+    _cancelX = cancellation;
+    final String? token;
+    try {
+      token = await XAuth.requestToken(cancellation);
+    } finally {
+      if (mounted) setState(() => _cancelX = null);
+    }
+    if (!mounted || cancellation.isCompleted || token == null) return false;
+    try {
+      final result = await FirebaseAuth.instance.signInWithCustomToken(token);
+      return result.user != null;
+    } on FirebaseAuthException catch (error) {
+      if (kDebugMode) debugPrint('X sign-in: Firebase error ${error.code}.');
+      rethrow;
+    }
+  }
+
+  void _cancelXSignIn() {
+    final cancellation = _cancelX;
+    if (cancellation != null && !cancellation.isCompleted) {
+      cancellation.complete();
     }
   }
 
@@ -194,6 +226,15 @@ class _LoginScreenState extends State<LoginScreen> {
       borderRadius: BorderRadius.all(Radius.circular(14)),
     );
     const buttonText = TextStyle(fontSize: 15, fontWeight: FontWeight.w700);
+    final socialButtonStyle = OutlinedButton.styleFrom(
+      foregroundColor: colors.primary,
+      side: const BorderSide(color: Color(0xFFD5E3DA)),
+      shape: buttonShape,
+      textStyle: buttonText,
+    );
+    final supportsX = XAuth.isSupported;
+    final waitingForX = _cancelX != null;
+    final cardHeight = supportsX ? 622.0 : 560.0;
 
     return Scaffold(
       backgroundColor: const Color(0xFFEAF2ED),
@@ -202,7 +243,9 @@ class _LoginScreenState extends State<LoginScreen> {
           child: Container(
             margin: EdgeInsets.symmetric(
               horizontal: size.width > 464 ? (size.width - 432) / 2 : 16,
-              vertical: size.height > 592 ? (size.height - 560) / 2 : 16,
+              vertical: size.height > cardHeight + 32
+                  ? (size.height - cardHeight) / 2
+                  : 16,
             ),
             padding: const EdgeInsets.fromLTRB(22, 18, 22, 12),
             decoration: BoxDecoration(
@@ -344,12 +387,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     width: size.width,
                     height: 50,
                     child: OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: colors.primary,
-                        side: const BorderSide(color: Color(0xFFD5E3DA)),
-                        shape: buttonShape,
-                        textStyle: buttonText,
-                      ),
+                      style: socialButtonStyle,
                       onPressed: _isLoading
                           ? null
                           : () => _authenticate(
@@ -357,6 +395,39 @@ class _LoginScreenState extends State<LoginScreen> {
                               'No se pudo iniciar sesión con Google. Inténtalo de nuevo.',
                             ),
                       child: const Text('Continuar con Google'),
+                    ),
+                  ),
+                ],
+                if (supportsX) ...[
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: size.width,
+                    height: 50,
+                    child: OutlinedButton.icon(
+                      style: socialButtonStyle,
+                      onPressed: waitingForX
+                          ? _cancelXSignIn
+                          : _isLoading
+                          ? null
+                          : () => _authenticate(
+                              _signInWithX,
+                              'No se pudo iniciar sesión con X. Inténtalo de nuevo.',
+                              messageForCode: (code) => switch (code) {
+                                'network-request-failed' => 'No se pudo conectar con Firebase. Revisa tu conexión.',
+                                'custom-token-mismatch' => 'Flutter y el servidor deben usar el mismo proyecto Firebase.',
+                                'invalid-custom-token' => 'Firebase rechazó el token. Vuelve a iniciar sesión con X.',
+                                'app-not-authorized' || 'invalid-api-key' => 'Revisa el registro y la clave de Firebase para Android.',
+                                _ =>
+                                  'Firebase no pudo abrir la sesión ($code).',
+                              },
+                            ),
+                      icon: Image.asset(
+                        'assets/x-logo-black.png',
+                        width: 18,
+                        height: 18,
+                        excludeFromSemantics: true,
+                      ),
+                      label: Text(waitingForX ? 'Cancelar' : 'Continuar con X'),
                     ),
                   ),
                 ],
@@ -415,6 +486,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   void dispose() {
+    _cancelXSignIn();
     _typingDebounce?.cancel();
 
     emailCtrl.dispose();
